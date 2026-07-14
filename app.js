@@ -583,6 +583,41 @@ function addSlide() {
 }
 
 /* ============================================================
+   Janela (modal) própria — funciona em iframe publicado,
+   onde prompt()/confirm() do navegador são bloqueados.
+   ============================================================ */
+function modal(opts) {
+  const { message, input = false, defaultValue = "", okText = "OK", cancelText = "Cancelar" } = opts;
+  return new Promise((resolve) => {
+    const back = document.createElement("div");
+    back.className = "modal-back";
+    back.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true">
+        <p class="modal-msg"></p>
+        ${input ? '<input class="modal-input" type="text" />' : ""}
+        <div class="modal-acts">
+          <button class="btn btn-ghost modal-cancel"></button>
+          <button class="btn btn-primary modal-ok"></button>
+        </div>
+      </div>`;
+    back.querySelector(".modal-msg").textContent = message;
+    const inp = back.querySelector(".modal-input");
+    if (inp) inp.value = defaultValue;
+    back.querySelector(".modal-ok").textContent = okText;
+    back.querySelector(".modal-cancel").textContent = cancelText;
+    document.body.appendChild(back);
+    if (inp) { inp.focus(); inp.select(); }
+    const done = (val) => { back.remove(); resolve(val); };
+    back.querySelector(".modal-ok").onclick = () => done(inp ? inp.value.trim() : true);
+    back.querySelector(".modal-cancel").onclick = () => done(inp ? null : false);
+    back.onclick = (e) => { if (e.target === back) done(inp ? null : false); };
+    if (inp) inp.onkeydown = (e) => { if (e.key === "Enter") done(inp.value.trim()); };
+  });
+}
+const askText = (msg, def) => modal({ message: msg, input: true, defaultValue: def, okText: "Salvar" });
+const askConfirm = (msg) => modal({ message: msg, okText: "Sim", cancelText: "Não" });
+
+/* ============================================================
    Persistência (localStorage)
    ============================================================ */
 const DRAFT_KEY = "carousel_draft_v1";
@@ -616,8 +651,8 @@ function getSaved() {
 function setSaved(list) {
   try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (e) {}
 }
-function saveCurrent() {
-  const name = prompt("Nome do carrossel:", state.slides[0]?.title?.slice(0, 40) || "Meu carrossel");
+async function saveCurrent() {
+  const name = await askText("Dê um nome pra este carrossel:", state.slides[0]?.title?.slice(0, 40) || "Meu carrossel");
   if (!name) return;
   const list = getSaved();
   list.unshift({ id: "c" + Date.now(), name: name.trim(), date: Date.now(), data: snapshot() });
@@ -635,13 +670,13 @@ function loadSaved(id) {
   buildSaved(); buildSlideList(); buildEditor(); render();
   toast("Carrossel carregado ✓");
 }
-function delSaved(id) {
-  if (!confirm("Excluir este carrossel salvo?")) return;
+async function delSaved(id) {
+  if (!(await askConfirm("Excluir este carrossel salvo?"))) return;
   setSaved(getSaved().filter((s) => s.id !== id));
   buildSaved();
 }
-function newCarousel() {
-  if (!confirm("Começar um carrossel novo? O atual continua salvo se você tiver clicado em Salvar.")) return;
+async function newCarousel() {
+  if (!(await askConfirm("Começar um carrossel novo? O atual continua salvo se você já clicou em Salvar."))) return;
   state.theme = "nude"; state.format = "portrait"; state.handle = state.handle || "@seuperfil";
   state.current = 0;
   state.slides = [

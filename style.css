@@ -184,6 +184,25 @@ html, body {
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ---------- Modal ---------- */
+.modal-back {
+  position: fixed; inset: 0; background: rgba(40, 30, 20, 0.4);
+  display: grid; place-items: center; z-index: 100; padding: 20px;
+  animation: fade .15s ease;
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.modal {
+  background: var(--panel); border-radius: 16px; padding: 24px;
+  width: 100%; max-width: 380px; box-shadow: var(--shadow);
+}
+.modal-msg { margin: 0 0 16px; font-size: 15px; color: var(--ink); line-height: 1.5; }
+.modal-input {
+  width: 100%; font: inherit; font-size: 15px; border: 1px solid var(--line);
+  border-radius: 10px; padding: 11px 13px; margin-bottom: 18px; color: var(--ink);
+}
+.modal-input:focus { outline: none; border-color: var(--accent); }
+.modal-acts { display: flex; gap: 10px; justify-content: flex-end; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
