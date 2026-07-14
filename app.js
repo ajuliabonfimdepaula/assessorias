@@ -130,6 +130,25 @@ function dims() {
 const canvas = document.getElementById("preview");
 const ctx = canvas.getContext("2d");
 
+/* Cache de imagens de fundo (dataURL -> Image) */
+const imgCache = {};
+function getImage(src) {
+  if (imgCache[src]) return imgCache[src];
+  const im = new Image();
+  im.onload = () => render();
+  im.src = src;
+  imgCache[src] = im;
+  return im;
+}
+// Desenha a imagem cobrindo toda a área (cover), centralizada
+function drawCover(img, x, y, w, h) {
+  const ir = img.naturalWidth / img.naturalHeight;
+  const r = w / h;
+  let dw, dh;
+  if (ir > r) { dh = h; dw = h * ir; } else { dw = w; dh = w / ir; }
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
 function roundRect(c, x, y, w, h, r) {
   c.beginPath();
   c.moveTo(x + r, y);
@@ -189,16 +208,30 @@ function render() {
   const slide = state.slides[state.current];
   if (!slide) return;
 
-  // Fundo
-  if (t.bgGrad) {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, t.bgGrad[0]);
-    g.addColorStop(1, t.bgGrad[1]);
-    ctx.fillStyle = g;
-  } else {
-    ctx.fillStyle = t.bg;
+  // Fundo: imagem (se houver) ou cor/gradiente do tema
+  let hasImg = false;
+  if (slide.bg) {
+    const img = getImage(slide.bg);
+    if (img && img.complete && img.naturalWidth) {
+      drawCover(img, 0, 0, w, h);
+      // camada por cima pra manter o texto legível (usa a cor do tema)
+      const dim = slide.bgDim == null ? 0.55 : slide.bgDim;
+      ctx.fillStyle = hexA(t.bg, dim);
+      ctx.fillRect(0, 0, w, h);
+      hasImg = true;
+    }
   }
-  ctx.fillRect(0, 0, w, h);
+  if (!hasImg) {
+    if (t.bgGrad) {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, t.bgGrad[0]);
+      g.addColorStop(1, t.bgGrad[1]);
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = t.bg;
+    }
+    ctx.fillRect(0, 0, w, h);
+  }
 
   // Moldura fina decorativa
   ctx.strokeStyle = hexA(t.accent, 0.35);
@@ -215,6 +248,8 @@ function render() {
 
   // Rodapé com @ + indicador de página
   drawFooter(t, w, h, pad);
+
+  if (!suppressSave) saveDraft();
 }
 
 function drawFooter(t, w, h, pad) {
@@ -451,6 +486,27 @@ function buildEditor() {
     html += fieldHtml("Texto", "f-body", s.body, true);
     html += fieldHtml("Chamada (CTA)", "f-cta", s.cta);
   }
+
+  // Imagem de fundo (para qualquer tipo de slide)
+  const dimPct = Math.round((s.bgDim == null ? 0.55 : s.bgDim) * 100);
+  if (s.bg) {
+    html += `
+      <div class="bg-controls">
+        <div class="bg-head"><span>Imagem de fundo</span>
+          <button class="link-btn" id="f-bg-remove">remover</button></div>
+        <div class="range-row">
+          <span style="font-size:12px;color:var(--ink-soft)">Escurecer</span>
+          <input id="f-bg-dim" type="range" min="0" max="90" value="${dimPct}" />
+        </div>
+      </div>`;
+  } else {
+    html += `
+      <label class="file-label">
+        🖼️ Adicionar imagem de fundo
+        <input id="f-bg" type="file" accept="image/*" />
+      </label>`;
+  }
+
   el.innerHTML = html;
 
   // Ligações
@@ -464,6 +520,26 @@ function buildEditor() {
   bind("f-step", "step");
   bind("f-body", "body");
   bind("f-cta", "cta");
+
+  // Imagem de fundo
+  const bgInput = document.getElementById("f-bg");
+  if (bgInput) bgInput.onchange = () => {
+    const file = bgInput.files[0];
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) { toast("Imagem muito grande (máx. 12MB)"); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      s.bg = reader.result;
+      if (s.bgDim == null) s.bgDim = 0.55;
+      getImage(s.bg);
+      buildEditor(); render();
+    };
+    reader.readAsDataURL(file);
+  };
+  const bgRemove = document.getElementById("f-bg-remove");
+  if (bgRemove) bgRemove.onclick = () => { delete s.bg; buildEditor(); render(); };
+  const bgDim = document.getElementById("f-bg-dim");
+  if (bgDim) bgDim.oninput = () => { s.bgDim = Number(bgDim.value) / 100; render(); };
 
   const typeSel = document.getElementById("f-type");
   typeSel.onchange = () => {
@@ -506,6 +582,110 @@ function addSlide() {
   buildSlideList(); buildEditor(); render();
 }
 
+/* ============================================================
+   Persistência (localStorage)
+   ============================================================ */
+const DRAFT_KEY = "carousel_draft_v1";
+const SAVED_KEY = "carousel_saved_v1";
+let suppressSave = false;
+
+function snapshot() {
+  return {
+    theme: state.theme, format: state.format, handle: state.handle,
+    current: state.current, slides: JSON.parse(JSON.stringify(state.slides)),
+  };
+}
+function saveDraft() {
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot())); } catch (e) {}
+}
+function loadDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d.slides || !d.slides.length) return false;
+    Object.assign(state, d);
+    if (!THEMES[state.theme]) state.theme = "nude";
+    state.current = Math.min(state.current || 0, state.slides.length - 1);
+    return true;
+  } catch (e) { return false; }
+}
+function getSaved() {
+  try { return JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); } catch (e) { return []; }
+}
+function setSaved(list) {
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function saveCurrent() {
+  const name = prompt("Nome do carrossel:", state.slides[0]?.title?.slice(0, 40) || "Meu carrossel");
+  if (!name) return;
+  const list = getSaved();
+  list.unshift({ id: "c" + Date.now(), name: name.trim(), date: Date.now(), data: snapshot() });
+  setSaved(list);
+  buildSaved();
+  toast("Carrossel salvo ✓");
+}
+function loadSaved(id) {
+  const item = getSaved().find((s) => s.id === id);
+  if (!item) return;
+  Object.assign(state, JSON.parse(JSON.stringify(item.data)));
+  if (!THEMES[state.theme]) state.theme = "nude";
+  state.current = 0;
+  syncControls();
+  buildSaved(); buildSlideList(); buildEditor(); render();
+  toast("Carrossel carregado ✓");
+}
+function delSaved(id) {
+  if (!confirm("Excluir este carrossel salvo?")) return;
+  setSaved(getSaved().filter((s) => s.id !== id));
+  buildSaved();
+}
+function newCarousel() {
+  if (!confirm("Começar um carrossel novo? O atual continua salvo se você tiver clicado em Salvar.")) return;
+  state.theme = "nude"; state.format = "portrait"; state.handle = state.handle || "@seuperfil";
+  state.current = 0;
+  state.slides = [
+    { type: "cover", badge: "SOCIAL MEDIA", title: "Título do seu carrossel", subtitle: "Salva pra não esquecer 💾" },
+    { type: "content", step: "01", title: "Primeiro ponto", body: "Escreva aqui o conteúdo deste slide." },
+    { type: "cta", title: "Curtiu?", body: "Me segue pra mais 💕", cta: "SALVA · SEGUE" },
+  ];
+  syncControls();
+  buildThemes(); buildSlideList(); buildEditor(); render();
+  toast("Carrossel novo criado ✓");
+}
+function buildSaved() {
+  const el = document.getElementById("saved-list");
+  const list = getSaved();
+  if (!list.length) {
+    el.innerHTML = `<div class="saved-empty">Nenhum carrossel salvo ainda.</div>`;
+    return;
+  }
+  el.innerHTML = "";
+  list.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "slide-row";
+    const d = new Date(item.date);
+    const dd = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+    row.innerHTML = `
+      <div class="meta"><b>${escapeHtml(item.name)}</b><small>${item.data.slides.length} slides · ${dd}</small></div>
+      <div class="acts">
+        <button class="icon-btn" data-act="load" title="Abrir">↺</button>
+        <button class="icon-btn" data-act="del" title="Excluir">✕</button>
+      </div>`;
+    row.querySelector(".meta").onclick = () => loadSaved(item.id);
+    row.querySelector('[data-act="load"]').onclick = (e) => { e.stopPropagation(); loadSaved(item.id); };
+    row.querySelector('[data-act="del"]').onclick = (e) => { e.stopPropagation(); delSaved(item.id); };
+    el.appendChild(row);
+  });
+}
+// Sincroniza os controles do topo (formato / @) com o estado
+function syncControls() {
+  document.querySelectorAll("#format-seg button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.format === state.format));
+  const hi = document.getElementById("handle-input");
+  if (hi) hi.value = state.handle;
+}
+
 /* ---------- Download ---------- */
 function slugHandle() {
   return (state.handle || "carrossel").replace(/[@\s]/g, "") || "carrossel";
@@ -519,6 +699,7 @@ function downloadCurrent() {
 }
 async function downloadAll() {
   const keep = state.current;
+  suppressSave = true;
   toast("Gerando imagens…");
   for (let i = 0; i < state.slides.length; i++) {
     state.current = i;
@@ -531,6 +712,7 @@ async function downloadAll() {
     });
   }
   state.current = keep;
+  suppressSave = false;
   buildSlideList(); render();
   toast(`${state.slides.length} slides baixados ✓`);
 }
@@ -564,6 +746,8 @@ function escapeHtml(s) {
 document.getElementById("btn-add-slide").onclick = addSlide;
 document.getElementById("btn-download").onclick = downloadCurrent;
 document.getElementById("btn-download-all").onclick = downloadAll;
+document.getElementById("btn-save-current").onclick = saveCurrent;
+document.getElementById("btn-new").onclick = newCarousel;
 document.getElementById("btn-prev").onclick = () => selectSlide((state.current - 1 + state.slides.length) % state.slides.length);
 document.getElementById("btn-next").onclick = () => selectSlide((state.current + 1) % state.slides.length);
 
@@ -585,7 +769,10 @@ handleInput.oninput = () => {
 
 // Espera as fontes carregarem antes de desenhar (canvas precisa delas)
 function boot() {
+  loadDraft();          // recupera o último trabalho, se houver
+  syncControls();
   buildThemes();
+  buildSaved();
   buildSlideList();
   buildEditor();
   render();
