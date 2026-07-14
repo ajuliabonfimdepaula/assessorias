@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Criador de Carrossel · Instagram</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Poppins:wght@300;400;500;600;700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">✦</span>
+      <div>
+        <h1>Criador de Carrossel</h1>
+        <p>Monte seu carrossel e baixe pronto pro Instagram</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-download" class="btn btn-ghost">Baixar slide atual</button>
+      <button id="btn-download-all" class="btn btn-primary">Baixar carrossel completo</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ===== Painel de controles ===== -->
+    <aside class="panel">
+      <section class="block">
+        <h2>Estilo</h2>
+        <div id="theme-grid" class="theme-grid"></div>
+      </section>
+
+      <section class="block">
+        <h2>Formato</h2>
+        <div class="segmented" id="format-seg">
+          <button data-format="portrait" class="active">Retrato 4:5</button>
+          <button data-format="square">Quadrado 1:1</button>
+        </div>
+        <label class="field">
+          <span>Seu @ (aparece nos slides)</span>
+          <input id="handle-input" type="text" placeholder="@seuperfil" />
+        </label>
+      </section>
+
+      <section class="block">
+        <div class="block-head">
+          <h2>Slides</h2>
+          <span id="slide-count" class="chip">0</span>
+        </div>
+        <div id="slide-list" class="slide-list"></div>
+        <button id="btn-add-slide" class="btn btn-soft btn-full">+ Adicionar slide</button>
+      </section>
+
+      <section class="block" id="editor-block">
+        <h2>Editar slide</h2>
+        <div id="editor"></div>
+      </section>
+    </aside>
+
+    <!-- ===== Palco / preview ===== -->
+    <section class="stage">
+      <div class="stage-inner">
+        <div class="canvas-wrap">
+          <canvas id="preview"></canvas>
+        </div>
+        <div class="stage-nav">
+          <button id="btn-prev" class="btn btn-round" aria-label="Anterior">‹</button>
+          <span id="stage-pos" class="stage-pos">1 / 1</span>
+          <button id="btn-next" class="btn btn-round" aria-label="Próximo">›</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
